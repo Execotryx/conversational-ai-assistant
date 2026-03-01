@@ -16,7 +16,6 @@ class OllamaAICore(AICore[str]):
         system_behavior: str,
         temperature: float | None = None,
         max_tokens: int | None = None,
-        stream_to_stdout: bool = False,
     ) -> None:
         """Initialize an Ollama-backed AI core.
 
@@ -25,7 +24,6 @@ class OllamaAICore(AICore[str]):
                 system_behavior: Base system instructions for assistant behavior.
                 temperature: Optional temperature override for response randomness.
                 max_tokens: Optional completion length cap.
-                stream_to_stdout: Whether streamed deltas are printed to stdout.
         """
         resolved_config: AIConfig = config if config is not None else AIConfig()
         if not resolved_config.base_url:
@@ -33,13 +31,7 @@ class OllamaAICore(AICore[str]):
 
         self._temperature: float | None = temperature
         self._max_tokens: int | None = max_tokens
-        self._stream_to_stdout: bool = stream_to_stdout
         super().__init__(config=resolved_config, system_behavior=system_behavior)
-
-    @property
-    def stream_to_stdout(self) -> bool:
-        """Return whether streamed deltas are printed to stdout."""
-        return self._stream_to_stdout
 
     def _form_call_configuration(self, request: str) -> dict[str, Any]:
         """Build the Ollama chat completion call configuration.
@@ -67,13 +59,3 @@ class OllamaAICore(AICore[str]):
         if first_choice.message.content is None:
             return ""
         return first_choice.message.content.strip()
-
-    def _on_stream_delta(self, delta: str) -> None:
-        """Optionally print streamed deltas to stdout.
-
-        Parameters:
-                delta: Newly received assistant text fragment.
-        """
-        if not self._stream_to_stdout:
-            return
-        print(delta, end="", flush=True)

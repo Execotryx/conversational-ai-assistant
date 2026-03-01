@@ -3,6 +3,7 @@
 import openai
 from abc import ABC, abstractmethod
 from ai_config import AIConfig
+from collections.abc import Iterator
 from typing import Any, Generic, TypeVar
 from openai.types.chat.chat_completion import ChatCompletion
 from openai.types.chat.chat_completion_chunk import ChatCompletionChunk
@@ -128,6 +129,46 @@ class AICore(ABC, Generic[TAiResponse]):
         response: ChatCompletion = self._execute_with_compaction_retry(request)
         self._append_assistant_message_from_response(response)
         return self._process_response(response)
+
+    def ask_stream(self, request: str) -> Iterator[str]:
+        """Stream assistant text deltas for one user request.
+
+        Parameters:
+                request: User input text for the current turn.
+        """
+        self._add_user_message(request)
+        self._compact_history_if_needed(force=False)
+
+        retry_count: int = 0
+        while True:
+            call_configuration: dict[str, Any] = self._form_call_configuration(request)
+            try:
+                stream = self._ai_api.chat.completions.create(
+                    **call_configuration,
+                    stream=True,
+                )
+
+                assistant_parts: list[str] = []
+                for chunk in stream:
+                    delta_content: str = self._extract_delta_content(chunk)
+                    if not delta_content:
+                        continue
+                    assistant_parts.append(delta_content)
+                    self._on_stream_delta(delta_content)
+                    yield delta_content
+
+                assistant_text: str = "".join(assistant_parts)
+                response: ChatCompletion = self._build_chat_completion_from_text(
+                    assistant_text
+                )
+                self._append_assistant_message_from_response(response)
+                return
+            except Exception as exc:
+                if not self._should_retry_after_context_error(exc, retry_count):
+                    raise
+                if not self._compact_history_if_needed(force=True):
+                    raise
+                retry_count += 1
 
     def _add_user_message(self, request: str) -> None:
         """Append the current user request to conversation history.
